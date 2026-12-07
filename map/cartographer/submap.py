@@ -7,32 +7,38 @@ from map.cartographer.occupancy import INITIAL_PROBABILITY, OccupancyGrid
 from map.room import Room
 from realityapi_pb2 import Transform2, Vector2
 from common.transform2 import compose_transform2
+from dataclasses import dataclass, field
+from enum import Enum
 
-class Submap:
-    def __init__(self, initial_pose: Transform2):
-        # Copy the pose so changes to the caller's message cannot change it.
-        self.initial_pose = Transform2()
-        self.initial_pose.CopyFrom(initial_pose)
+class SubmapState(Enum):
+    ACTIVE = 0    # Still building; skip during loop-closure search
+    FINISHING = 1  # No more scans; resolution grids building
+    FINISHED = 2  # ready for loop-closure search
 
-        # A separate grid for this submap; no file is loaded or saved.
-        self.occupancy = OccupancyGrid()
+@dataclass
+class Submap2D:
+    submap_id: tuple[int, int]   # (trajectory_id, submap_index)
+    origin_pose: Transform2           # Fixed origin in Local SLAM frame (for computing zbar_ij)
+    global_pose: Transform2          # Optimizable vertex pose in Global map frame
+    
+    occupancy: OccupancyGrid = field(default_factory=OccupancyGrid)
+    resolution: float = 0.05     # Meters per cell
+    scan_count: int = 0
+    state: SubmapState = SubmapState.ACTIVE
 
-        self.scan_count = 0
-        self.finished = False
+    # Filled after the submap is finished and precomputation succeeds.
+    max_grids: list[np.ndarray] | None = None
+    grid_origin: tuple[int, int] | None = None
 
-        # Filled after the submap is finished and precomputation succeeds.
-        self.max_grids: list[np.ndarray] | None = None
-        self.grid_origin: tuple[int, int] | None = None
-
-        # define lidar_offset for turtlebot, can be changed for other devices
-        self.lidar_offset = Transform2(
-            position=Vector2(x=-0.040, y=0.0),
-            rotation=math.pi / 2,
-        )
+    # define lidar_offset for turtlebot, can be changed for other devices
+    lidar_offset = Transform2(
+        position=Vector2(x=-0.040, y=0.0),
+        rotation=math.pi / 2,
+    )
 
     def add_scan(self, corrected_pose: Transform2, server_points: np.ndarray) -> None:
         """Insert one corrected scan into the occupancy grid."""
-        if self.finished:
+        if self.state != SubmapState.ACTIVE:
             raise RuntimeError("Cannot add a scan to a finished submap")
 
         points = np.asarray(server_points, dtype=float)
@@ -48,31 +54,21 @@ class Submap:
 
     async def finish(self, levels: int) -> None:
         """Stop accepting scans and build the max grids in a worker thread."""
-        if self.finished:
+        if self.state == SubmapState.FINISHED:
             raise RuntimeError("Submap is already finished")
         if levels < 1:
             raise ValueError("levels must be at least 1")
         if not self.occupancy.cells:
             raise ValueError("Cannot finish a submap with no observed cells")
 
-        self.finished = True
+        self.state = SubmapState.FINISHING
 
-        # The submap is finished, so its cells must not change in the worker.
+        # create the resolution grids
         self.grid_origin, self.max_grids = await asyncio.to_thread(
             _prepare_grids, self.occupancy.cells, levels
         )
 
-
-def _prepare_grids(cells, levels: int) -> tuple[tuple[int, int], list[np.ndarray]]:
-    """Convert sparse cells to a dense grid, then build its max grids."""
-    indices = np.array(list(cells), dtype=int)
-    low = indices.min(axis=0)
-    high = indices.max(axis=0)
-    grid = np.full(tuple(high - low + 1), INITIAL_PROBABILITY, dtype=float)
-    for (x, z), cell in cells.items():
-        grid[x - low[0], z - low[1]] = cell.p_occupied
-    origin = (int(low[0]), int(low[1]))
-    return origin, _build_max_grids(grid, levels)
+        self.state = SubmapState.FINISHED
 
 def _build_max_grids(grid: np.ndarray, levels: int) -> list[np.ndarray]:
     """Build a max-value grid for each branch-and-bound level."""
@@ -100,3 +96,14 @@ def _build_max_grids(grid: np.ndarray, levels: int) -> list[np.ndarray]:
         )
 
     return grids
+
+def _prepare_grids(cells, levels: int) -> tuple[tuple[int, int], list[np.ndarray]]:
+    """Convert sparse cells to a dense grid, then build its max grids."""
+    indices = np.array(list(cells), dtype=int)
+    low = indices.min(axis=0)
+    high = indices.max(axis=0)
+    grid = np.full(tuple(high - low + 1), INITIAL_PROBABILITY, dtype=float)
+    for (x, z), cell in cells.items():
+        grid[x - low[0], z - low[1]] = cell.p_occupied
+    origin = (int(low[0]), int(low[1]))
+    return origin, _build_max_grids(grid, levels)

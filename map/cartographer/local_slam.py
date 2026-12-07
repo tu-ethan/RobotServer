@@ -1,14 +1,12 @@
 import numpy as np
 import asyncio
 import logging
+import math
 
-from common.transform2 import apply_transform2, compose_transform2, invert_transform2, make_transform2
+from common.transform2 import apply_transform2, compose_transform2, invert_transform2, make_transform2, pose_change
 from map.algorithms.ceres_scan_matcher import match_scan
 from realityapi_pb2 import Transform2
-from map.cartographer.submap import Submap
-
-# TODO: add motion filter, if didn't move much from previous scan do not add it (is this really needed?)
-# yes actually becasue we store number of scans so we don't want it to count when the robot is stationary
+from map.cartographer.submap import Submap2D
 
 class LocalSLAM:
     def __init__(self):
@@ -16,6 +14,7 @@ class LocalSLAM:
         self.finished_submaps = []
         self.finishing_submaps = []
         self.finish_tasks = set()
+        self.last_inserted_pose: Transform2 | None = None
 
         # Correction from the reported-pose frame to the corrected frame.
         self.correction = make_transform2(0.0, 0.0, 0.0)
@@ -26,11 +25,24 @@ class LocalSLAM:
         """Match a scan, then insert its corrected points into active submaps."""
         corrected_pose, corrected_scan = self.handle_scan_matching(raw_transform, body_scan)
 
+        # motion filter
+        if self.last_inserted_pose is not None:
+            distance, rotation = pose_change(self.last_inserted_pose, corrected_pose)
+            
+            if distance < 0.05 and rotation < math.radians(5):
+                return corrected_pose, corrected_scan
+        
         if not self.active_submaps:
-            self.active_submaps.append(Submap(corrected_pose))
+            self.active_submaps.append(
+                Submap2D(submap_id=(0, )corrected_pose))
 
+        # adding scan to each active submap
         for submap in self.active_submaps:
             submap.add_scan(corrected_pose, corrected_scan)
+
+        # updates last pose
+        self.last_inserted_pose = Transform2()
+        self.last_inserted_pose.CopyFrom(corrected_pose)
 
         self.check_submap_status(corrected_pose)
         return corrected_pose, corrected_scan
@@ -69,9 +81,9 @@ class LocalSLAM:
         if self.active_submaps:
             newest = self.active_submaps[-1]
             if newest.scan_count == self.scans_per_submap // 2:
-                self.active_submaps.append(Submap(corrected_pose))
+                self.active_submaps.append(Submap2D(corrected_pose))
 
-    async def _finish_submap(self, submap: Submap) -> None:
+    async def _finish_submap(self, submap: Submap2D) -> None:
         await submap.finish(levels=7)
         self.finishing_submaps.remove(submap)
         self.finished_submaps.append(submap)
