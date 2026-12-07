@@ -1,0 +1,32 @@
+
+# one global pose graph
+# edgbe constraints have explicit tag
+# each edge has its own data
+    # submap ID, nodeID, transform, intra or inter submap
+# each node (vertex)
+    # trajectory node
+    # submap node
+
+
+
+# each submap should be its own class
+
+# creates local submap
+# starts with empty submap probabalistic grid
+
+# we need to know the intial position of the robot when the submap is started
+
+# given initial guess, the translation and rotation of the robot (rotation is less accurate)
+# run ceres scan matching (ICP works too)
+
+
+# continue building this specific submap until set number of scans are added
+
+
+
+# motion filter to control the number of scans that are added
+
+
+# once submap (probabalistic grid) is finished, builds precomputed grids
+# up to branch and bound-depth, each cell scores max probability in it
+# cached in memory for that instance of the submap

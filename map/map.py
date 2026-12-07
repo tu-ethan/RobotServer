@@ -6,7 +6,7 @@ from map.device.device import Device
 from map.device.device2d import Device2D
 from map.device.dog import Dog
 from map.device.turtlebot import TurtleBot
-from map.occupancy import OccupancyGrid
+from map.cartographer.occupancy import OccupancyGrid
 from map.room import BLOCKOUT_PATH, Room
 from map.wallgrid import WallGrid
 from realityapi_pb2 import (

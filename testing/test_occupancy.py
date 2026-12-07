@@ -11,7 +11,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from map.occupancy import (
+from map.cartographer.occupancy import (
     OCCUPIED_SCAN_ODDS,
     GridCell,
     OccupancyGrid,

@@ -11,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from map.occupancy import OccupancyGrid
+from map.cartographer.occupancy import OccupancyGrid
 from map.room import BLOCKOUT_PATH, Room, polygon_array
 from map.wallgrid import WallGrid, distance_to_segments, polygon_segments
 from realityapi_pb2 import Transform2, Vector2

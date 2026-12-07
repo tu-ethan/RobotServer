@@ -23,20 +23,8 @@ SERVER_URI = "ws://0.0.0.0:65432"
 # The server drops a device after 2 seconds of silence.
 HEARTBEAT_INTERVAL = 1.0
 
-# Seconds between localization scans while the server has not placed the robot.
-LOCALIZE_RETRY = 1.0
-
-
 class CoordinateNode(Node):
-    """Streams odometry and lidar to the server, which localizes the robot.
-
-    1. Send a raw scan (no pose yet) until the server places the robot with it.
-    2. The server answers every post with its DeviceInfo for the robot; take
-       it on (TurtleBotPose.take_reply), which turns the room pose into an
-       on-device correction and picks up each Monte Carlo refinement.
-    3. Send every pose and scan in server coordinates through that correction.
-       A reply with no pose means the server lost the robot: back to 1.
-    """
+    """Stream odometry and raw lidar scans to the server."""
 
     def __init__(self, server_uri: str = SERVER_URI, device_id: str | None = None):
         super().__init__('coordinate_node')
@@ -44,8 +32,6 @@ class CoordinateNode(Node):
         self.get_logger().info(f'Device id {self.robot.id}')
         self.get_logger().info(f'Connecting to {server_uri}')
         self.ws = connect(server_uri)
-
-        self.last_localize_post = -math.inf
 
         self.odom_sub = self.create_subscription(
             Odometry,
@@ -62,7 +48,7 @@ class CoordinateNode(Node):
         )
 
         self.create_timer(HEARTBEAT_INTERVAL, self.heartbeat_callback)
-        self.get_logger().info('Waiting for the server to localize this robot')
+        self.get_logger().info('Waiting for odometry and lidar')
 
     def position_update_callback(self, data: Odometry):
         position = data.pose.pose.position
@@ -71,16 +57,11 @@ class CoordinateNode(Node):
         q = data.pose.pose.orientation
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
 
-        previous = self.robot.odom
         ros = Transform3(
             position=Vector3(x=position.x, y=position.y, z=position.z),
             rotation=Vector3(z=yaw),
         )
-        if self.robot.set_odometry(ros) == previous:
-            return
-        # Until the server places the robot there is no server pose to send.
-        if self.robot.localized:
-            self.post_device_info(log=True)
+        self.robot.set_odometry(ros)
 
     def lidar_update_callback(self, data: LaserScan):
         if self.robot.odom is None:
@@ -92,46 +73,23 @@ class CoordinateNode(Node):
             angle_min=data.angle_min,
             angle_increment=data.angle_increment,
         )
-        if self.robot.localized:
-            self.post_device_info(raw_scan)
-            return
-
-        # Not placed yet: a scan for global localization, now and then.
-        now = time.monotonic()
-        if now - self.last_localize_post < LOCALIZE_RETRY:
-            return
-        self.last_localize_post = now
-        self.post_device_info(raw_scan, log=True)
-        if not self.robot.localized:
-            self.get_logger().info('Server could not place the robot yet; retrying')
+        self.post_device_info(raw_scan)
 
     def heartbeat_callback(self):
         self.send_request(ServerRequest(post_heartbeat=self.robot.id))
 
     def post_device_info(self, raw_scan: RawLidar2Scan | None = None, log=False) -> Response:
-        """Send the current pose (once placed) and an optional raw scan."""
+        """Send odometry in server axes and an optional raw scan."""
         info = DeviceInfo(id=self.robot.id, device_type=DeviceType.TURTLE, timestamp=time.time())
-        if self.robot.localized:
-            info.transform2.CopyFrom(self.robot.server_pose())
+
+        # add the raw scan to packet
         if raw_scan is not None:
             info.raw_lidar2_scan.CopyFrom(raw_scan)
-        # The server's answer describes the pose at this post.
-        self.robot.posted_odom = self.robot.odom
-        reply = self.send_request(ServerRequest(post_device_info=info), log=log)
-        if not reply.HasField('device_info'):
-            self.get_logger().warning(f'Server refused the post ({reply.WhichOneof("data")})')
-            return reply
+        # add robot's position in server coordinates to packet
+        if self.robot.odom is not None:
+            info.transform2.CopyFrom(self.robot.odom)
 
-        was_localized = self.robot.localized
-        self.robot.take_reply(reply.device_info)
-        if self.robot.localized and not was_localized:
-            pose = self.robot.server_pose()
-            self.get_logger().info(
-                f'Localized at ({pose.position.x:.2f}, {pose.position.y:.2f}), '
-                f'heading {math.degrees(pose.rotation):.1f} deg')
-        elif was_localized and not self.robot.localized:
-            self.get_logger().warning('Server has no pose for this robot; localizing again')
-        return reply
+        return self.send_request(ServerRequest(post_device_info=info), log=log)
 
     def send_request(self, req: ServerRequest, log=False) -> Response:
         req.req_uuid = str(uuid4())

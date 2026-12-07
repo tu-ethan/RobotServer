@@ -14,7 +14,7 @@ from google.protobuf.empty_pb2 import Empty
 
 import server
 from map.map import Map
-from map.occupancy import OccupancyGrid
+from map.cartographer.occupancy import OccupancyGrid
 from map.tunable import list_tunables
 from map.wallgrid import WallGrid
 from realityapi_pb2 import (

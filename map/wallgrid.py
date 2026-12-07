@@ -39,7 +39,7 @@ from map.algorithms.wallgridinterface import (
     distance_to_segments,
     polygon_segments,
 )
-from map.occupancy import OccupancyGrid
+from map.cartographer.occupancy import OccupancyGrid
 from map.room import Room, polygon_array
 from map.tunable import TunableParameter
 

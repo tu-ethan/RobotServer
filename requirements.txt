@@ -6,3 +6,5 @@ opencv-python
 scikit-learn
 pytest
 import-linter  # to check import layers
+
+pyceres>=2.6,<3  # Ceres bindings for local scan matching
