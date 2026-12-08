@@ -1,6 +1,9 @@
 from dataclasses import dataclass, field
 from enum import Enum
 import numpy as np
+from realityapi_pb2 import Transform2
+from cartographer.submap import Submap2D
+
 
 class ConstraintTag(Enum):
     INTRA_SUBMAP = 0  # Stiff local edge from Local SLAM
@@ -9,7 +12,7 @@ class ConstraintTag(Enum):
 @dataclass
 class TrajectoryNode2D:
     node_id: tuple[int, int]     # (trajectory_id, node_index)
-    global_pose: Pose2D          # Optimizable vertex pose in Global map frame
+    global_pose: Transform2          # Optimizable vertex pose in Global map frame
     filtered_scan: np.ndarray    # (N, 2) LiDAR hit points in node frame
 
 
@@ -17,7 +20,7 @@ class TrajectoryNode2D:
 class Constraint2D:
     submap_id: tuple[int, int]
     node_id: tuple[int, int]
-    zbar_ij: Pose2D              # Measured relative pose: T_submap_node
+    zbar_ij: Transform2            # Measured relative pose: T_submap_node
     translation_weight: float
     rotation_weight: float
     tag: ConstraintTag
