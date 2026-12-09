@@ -36,12 +36,12 @@ class Submap2D:
         rotation=math.pi / 2,
     )
 
-    def add_scan(self, corrected_pose: Transform2, server_points: np.ndarray) -> None:
+    def add_scan(self, corrected_pose: Transform2, local_points: np.ndarray) -> None:
         """Insert one corrected scan into the occupancy grid."""
         if self.state != SubmapState.ACTIVE:
             raise RuntimeError("Cannot add a scan to a finished submap")
 
-        points = np.asarray(server_points, dtype=float)
+        points = np.asarray(local_points, dtype=float)
         if points.ndim != 2 or points.shape[1] != 2 or len(points) == 0:
             raise ValueError("server_points must have shape (N, 2), with N > 0")
         if not np.isfinite(points).all():

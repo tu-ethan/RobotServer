@@ -9,6 +9,7 @@ from map.device.turtlebot import TurtleBot
 from map.cartographer.occupancy import OccupancyGrid
 from map.room import BLOCKOUT_PATH, Room
 from map.wallgrid import WallGrid
+from map.cartographer.global_slam import GlobalSLAM
 from realityapi_pb2 import (
     AllDeviceInfo,
     DeviceInfo,
@@ -27,7 +28,6 @@ _DEVICE_CLASSES: dict[int, type[Device]] = {
     DeviceType.DOG: Dog,
 }
 
-
 class Map:
     def __init__(self, blockout_path: str | Path = BLOCKOUT_PATH) -> None:
         self._devices: dict[str, Device] = {}
@@ -40,23 +40,22 @@ class Map:
             DeviceType.TURTLE: WallGrid(self._room, OccupancyGrid(self._room, TURTLEBOT_OCCUPANCY_PATH)),
         }
 
+        self.global_slam = GlobalSLAM()
+
     @property
     def room(self) -> Room:
         """The room loaded from the blockout."""
         return self._room
 
-    def _device_kwargs(self, cls: type[Device], device_type: int) -> dict[str, Any]:
-        """What a device class's constructor needs beyond its id."""
-        # 2D devices localize against their type's shared wall grid.
-        if issubclass(cls, Device2D):
-            return {"wall_grid": self.wall_grids[device_type]}
-        return {}
-
     def _new_device(self, device_info: DeviceInfo) -> Device | None:
         cls = _DEVICE_CLASSES.get(device_info.device_type)
         if cls is None:
             return None
-        return cls.from_packet(device_info, **self._device_kwargs(cls, device_info.device_type))
+
+        if issubclass(cls, Device2D):
+            return cls.from_packet(device_info, global_slam=self.global_slam)
+
+        return cls.from_packet(device_info)
 
     def occupancy_grids(self) -> list[OccupancyGrid]:
         """Every device type's occupancy grid, once each."""
@@ -91,6 +90,7 @@ class Map:
 
     def add_device(self, device: Device) -> None:
         self._devices[device.id] = device
+
         print(f"Added device: {device.id}")
 
     def exists(self, id: str) -> bool:

@@ -9,12 +9,14 @@ from map.algorithms.lidar import scan_to_device_points
 from map.device.device import Device, _message_dict
 from map.wallgrid import WallGrid
 from realityapi_pb2 import DeviceInfo, Lidar2, RawLidar2Scan, Response, Transform2, Vector2
+from map.cartographer.global_slam import GlobalSLAM
+from map.cartographer.local_slam import LocalSLAM
 
 
 class Device2D(Device):
-    def __init__(self, id: str, wall_grid: WallGrid, timestamp: float = 0.0) -> None:
+    def __init__(self, id: str, global_slam: GlobalSLAM, timestamp: float = 0.0) -> None:
         super().__init__(id, timestamp)
-        self.wall_grid = wall_grid
+        self.local_slam = LocalSLAM(global_slam)
         self.transform2 = Transform2()
         self.lidar2 = Lidar2()
         self.has_pose = False

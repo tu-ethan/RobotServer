@@ -201,7 +201,7 @@ class OccupancyGrid:
         lidar_pose: Transform2,
         corrected_points: np.ndarray,
     ) -> None:
-        """Incorporate server-frame LiDAR hits, an (N, 2) X/Z array, into this submap grid.
+        """Incorporate local-frame LiDAR hits, an (N, 2) X/Z array, into this submap grid.
 
         Each hit walks Bresenham to its cell. Free cells store the distance from
         the continuous ray to the cell center; the hit cell stores the distance

@@ -7,11 +7,14 @@ from common.transform2 import apply_transform2, compose_transform2, invert_trans
 from map.algorithms.ceres_scan_matcher import match_scan
 from realityapi_pb2 import Transform2
 from map.cartographer.submap import Submap2D
-from map.cartographer.global_slam import node_to_submap_constraint, handle_new_submap, handle_trajectory_node
+from map.cartographer.global_slam import GlobalSLAM
 from cartographer.models import TrajectoryNode2D
 
 class LocalSLAM:
-    def __init__(self):
+    def __init__(self, global_slam):
+        # all local scans should reference the same global_slam object
+        self.global_slam = global_slam
+
         self.active_submaps = []
         self.finished_submaps = []
         self.finishing_submaps = []
@@ -37,7 +40,7 @@ class LocalSLAM:
 
         if self.last_inserted_pose is not None:
             distance, rotation = pose_change(self.last_inserted_pose, corrected_pose)
-            return distance > distance_threshold and rotation > rotation_threshold
+            return distance > distance_threshold or rotation > rotation_threshold
         
         # if no scans, the robots pose is meaningful
         return True
@@ -61,18 +64,16 @@ class LocalSLAM:
             filtered_scan=downsampled_points,
         )
 
-        handle_trajectory_node(node)
+        self.global_slam.handle_trajectory_node(node)
         self.trajectory_index += 1
         
         # adding scan to each active submap
         for submap in self.active_submaps:
-            # converts the scan into server points
-            server_scan = apply_transform2(corrected_pose, body_scan)
-
-            submap.add_scan(corrected_pose, server_scan)
+            # use local points
+            submap.add_scan(corrected_pose, body_scan)
 
             # connect trajectory node to active submap
-            node_to_submap_constraint(node, submap)
+            self.global_slam.node_to_submap_constraint(node, submap)
 
         # updates last pose
         self.last_inserted_pose = Transform2()
@@ -102,7 +103,7 @@ class LocalSLAM:
         self.correction = compose_transform2(corrected_pose, invert_transform2(raw_transform))
         return corrected_pose
 
-    def _voxel_downsample_2d(points: np.ndarray, voxel_size: float = 0.05) -> np.ndarray:
+    def _voxel_downsample_2d(self, points: np.ndarray, voxel_size: float = 0.05) -> np.ndarray:
         """Keep one representative point per 2D voxel cell."""
         if len(points) == 0:
             return points
@@ -131,7 +132,7 @@ class LocalSLAM:
         global_pose_copy.CopyFrom(corrected_pose)
         new_submap = Submap2D(submap_id=(0, self.submap_index), corrected_pose =corrected_pose, global_pose=global_pose_copy)
         self.active_submaps.append(new_submap)
-        handle_new_submap(new_submap) # adds submap to the graph
+        self.global_slam.handle_new_submap(new_submap) # adds submap to the graph
         self.submap_index += 1
 
     async def _finish_submap(self, submap: Submap2D) -> None:

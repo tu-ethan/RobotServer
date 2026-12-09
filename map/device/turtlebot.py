@@ -9,8 +9,8 @@ import numpy as np
 
 from map.algorithms.lidar import scan_to_device_points
 from map.device.device2d import Device2D
-from map.wallgrid import WallGrid
 from realityapi_pb2 import DeviceType, RawLidar2Scan, Transform2, Vector2
+from map.cartographer.global_slam import GlobalSLAM
 
 # The RPLIDAR's pose relative to base_link, in the robot's frame (x forward,
 # Vector2.y being Z, to its left). Found with
@@ -24,9 +24,9 @@ LIDAR_OFFSET = Transform2(position=Vector2(x=-0.040, y=0.000), rotation=math.pi 
 class TurtleBot(Device2D):
     DEVICE_TYPE: ClassVar[int] = DeviceType.TURTLE
 
-    def __init__(self, id: str, wall_grid: WallGrid, timestamp: float = 0.0) -> None:
+    def __init__(self, id: str, global_slam: GlobalSLAM, timestamp: float = 0.0) -> None:
         """wall_grid: the grid every TurtleBot shares (see Map)."""
-        super().__init__(id, wall_grid, timestamp)
+        super().__init__(id, global_slam, timestamp)
 
     def scan_to_body_points(self, raw_scan: RawLidar2Scan) -> np.ndarray:
         return scan_to_device_points(raw_scan, LIDAR_OFFSET)
